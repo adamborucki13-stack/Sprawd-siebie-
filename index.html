@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Skaner Vibe PRO</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body {
+  margin:0;
+  font-family:'Inter',sans-serif;
+  background: linear-gradient(135deg,#7c3aed,#1e3a8a);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  min-height:100vh;
+  color:#fff;
+}
+.app {
+  background:#111827;
+  border-radius:20px;
+  padding:20px;
+  width:95%;
+  max-width:450px;
+  box-shadow:0 20px 40px rgba(0,0,0,0.5);
+  text-align:center;
+  position:relative;
+}
+h1 {
+  font-size:24px;
+  margin-bottom:10px;
+  cursor:pointer;
+}
+.small { font-size:12px; color:#cbd5e1; margin-bottom:12px; }
+video,canvas {
+  width:100%;
+  border-radius:15px;
+  background:#000;
+  display:none;
+  margin-bottom:12px;
+}
+.controls {
+  display:flex;
+  gap:10px;
+  flex-wrap:wrap;
+  justify-content:center;
+  margin-bottom:12px;
+}
+button {
+  flex:1;
+  padding:12px 0;
+  border:none;
+  border-radius:999px;
+  font-weight:600;
+  cursor:pointer;
+  transition:all 0.2s;
+}
+button:hover { transform:scale(1.05);}
+button.primary { background:#22c55e; color:#052e16;}
+button.secondary { background:#334155; color:#e5e7eb;}
+.loading { display:none; margin:10px 0;}
+.progress { height:10px; background:#1f2937; border-radius:999px; overflow:hidden; margin-top:6px; }
+.progress span { display:block; height:100%; width:0; background:linear-gradient(90deg,#38bdf8,#22c55e); transition:width 0.4s ease; }
+.result { display:none; margin-top:10px; }
+.item { margin-bottom:8px; font-size:14px; }
+.comment { margin-top:16px; font-weight:600; color:#f87171; }
+.share, .reset, .start { margin-top:10px; padding:12px; border-radius:999px; background:#0f172a; color:#fff; width:100%; cursor:pointer; }
+.badge { display:block; font-size:12px; color:#a5b4fc; margin-top:4px; }
+.hidden { display:none; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <h1 id="title">Skaner Vibe PRO</h1>
+  <div class="small" id="model">Model: MemeNet v5 • Dataset: 2M+</div>
+  <div class="small" id="last"></div>
+
+  <!-- Przycisk start -->
+  <button class="start" id="startBtn">Rozpocznij skanowanie</button>
+
+  <!-- Kamera i canvas -->
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas" class="hidden"></canvas>
+
+  <div class="controls">
+    <button class="primary" id="photoBtn">Zrób zdjęcie</button>
+    <button class="secondary" id="scanBtn">Skanuj</button>
+  </div>
+
+  <div class="loading" id="loading">
+    <div id="step">Przygotowanie...</div>
+    <div class="progress"><span id="prog"></span></div>
+  </div>
+
+  <div class="result" id="result"></div>
+  <div class="comment" id="comment"></div>
+  <span class="badge" id="badge"></span>
+
+  <button class="share" id="shareBtn">Udostępnij wynik</button>
+  <button class="reset" id="newPhotoBtn">Zrób nowe zdjęcie</button>
+</div>
+
+<script>
+// Elementy
+const startBtn=document.getElementById("startBtn");
+const video=document.getElementById("video");
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const loading=document.getElementById("loading");
+const result=document.getElementById("result");
+const comment=document.getElementById("comment");
+const prog=document.getElementById("prog");
+const step=document.getElementById("step");
+const last=document.getElementById("last");
+const badge=document.getElementById("badge");
+const photoBtn=document.getElementById("photoBtn");
+const scanBtn=document.getElementById("scanBtn");
+const newPhotoBtn=document.getElementById("newPhotoBtn");
+const shareBtn=document.getElementById("shareBtn");
+let hasPhoto=false,blocked=false;
+
+// Kategorie i roasty
+const categories=["Gej vibe","NPC","Sigma","Nonszalancki","Piesek","Schalant","Chłopak anime","Alfa","Poziom cringe","UwU soft boi","Based energia","Brainlet","Good boy","Sugar daddy","Atencja final boss"];
+const roasts={ /* identycznie jak wcześniej */ 
+"Gej vibe":["Tęcza powinna Ci płacić za reklamę.","Radar tęczy przegrzany.","Gdzie tęcza, tam ty!"],
+"NPC":["Wyglądasz jakby dopiero wstał z tapety gry.","Quest rozpoczęty, brak dialogów.","Fabuła offline."],
+"Sigma":["Sam jak palec, ale myślisz, że rządzisz światem.","Milczy, ale wszyscy wiedzą.","Sigma grindset engaged."],
+"Nonszalancki":["Tak bardzo chill, że wszyscy płaczą za Tobą.","Zero wysiłku, full efekt.","Poziom luzu przekroczony."],
+"Piesek":["Merda ogonem jakby dopiero odkrył, że jest zwierzęciem.","Aport gotowy.","Piesek energii detected."],
+"Schalant":["Elegancja na poziomie bezdomnego fashionisty.","Styl jakby przez sen.","Tak wygląda schalant."],
+"Chłopak anime":["Wyglądasz jakby uciekł z openingu 2006.","Opening 24/7.","Anime aura +10."],
+"Alfa":["Dominujesz? Chyba tylko w swoim świecie.","Przewodzenie w trybie tutorial.","Hierarchia ustalona."],
+"Poziom cringe":["Cringe tak mocny, że system zgłasza Cię do wsparcia.","Poziom cringe warp!","System cringe overload."],
+"UwU soft boi":["Miękki jak kisiel, nawet kot Cię ignoruje.","UwU vibes everywhere.","Słodkość w normach."],
+"Based energia":["Tak based, że internet płacze z zazdrości.","Energy: based++","Based level insane"],
+"Brainlet":["Myślisz, że jesteś mądry, ale twoje myśli zgubiły się w windzie.","Brainlet on the loose.","IQ somewhere else."],
+"Good boy":["Merda ogonem jak życie jest memem — i przegrałeś.","Najlepszy piesek ever.","Dobry chłopak, ale bez szans."],
+"Sugar daddy":["Budżet większy niż twój system bankowy 😎","Wyglądasz jak bankrut emocjonalny","Sponsor życia na maxa"],
+"Atencja final boss":["Wszyscy patrzą, bo poziom legendarny 👑","Final boss? Chyba tylko w tutorialu","Legenda memowa w akcji"]
+};
+
+// Start procesu - pokazanie kamery i przycisku zdjęcia
+startBtn.onclick=()=>{
+  startBtn.style.display="none";
+  video.style.display="block";
+  photoBtn.style.display="inline-block";
+  scanBtn.style.display="inline-block";
+  navigator.mediaDevices.getUserMedia({video:true}).then(stream=>video.srcObject=stream);
+}
+
+// Zrobienie zdjęcia
+function takePhoto(){
+  canvas.width=video.videoWidth;
+  canvas.height=video.videoHeight;
+  ctx.drawImage(video,0,0);
+  canvas.classList.remove("hidden");
+  video.classList.add("hidden");
+  hasPhoto=true;
+  // Reset wyników
+  result.innerHTML=""; result.style.display="none";
+  comment.innerText=""; badge.innerText=""; loading.style.display="none"; prog.style.width="0%";
+}
+photoBtn.onclick=takePhoto;
+newPhotoBtn.onclick=()=>{
+  video.classList.remove("hidden");
+  canvas.classList.add("hidden");
+  hasPhoto=false;
+  takePhoto();
+};
+
+// Skanowanie
+scanBtn.onclick=()=>{
+  if(blocked||!hasPhoto) return;
+  blocked=true; setTimeout(()=>blocked=false,5000);
+  result.innerHTML=""; comment.innerText=""; badge.innerText=""; loading.style.display="block"; prog.style.width="0%";
+  const steps=["Analiza twarzy","Dopasowanie viba","Kalibracja energii"];
+  let i=0;
+  const interval=setInterval(()=>{
+    step.innerText=steps[i];
+    prog.style.width=((i+1)/steps.length*100)+"%";
+    i++;
+    if(i===steps.length){ clearInterval(interval); setTimeout(showResult,500); }
+  },700);
+}
+
+function showResult(){
+  loading.style.display="none"; result.style.display="block";
+  let max={v:0,c:""}; result.innerHTML="";
+  categories.forEach(c=>{
+    const v=Math.floor(Math.random()*101);
+    if(v>max.v) max={v,c};
+    result.innerHTML+=`<div class="item">${c} – ${v}%<div class="progress"><span style="width:${v}%"></span></div></div>`;
+  });
+  comment.innerText=roasts[max.c][Math.floor(Math.random()*roasts[max.c].length)];
+  badge.innerText="Najwyższy wynik: "+max.c+" "+Math.floor(Math.random()*101)+"%";
+  localStorage.setItem("lastVibe",max.c+" "+Math.floor(Math.random()*101)+"%");
+}
+
+// Udostępnianie
+shareBtn.onclick=()=>{
+  let text="Mój wynik Vibe PRO:\n"+result.innerText+"\nKomentarz: "+comment.innerText;
+  if(navigator.share){ navigator.share({title:"Mój wynik Vibe PRO", text:text}); }
+  else{ navigator.clipboard.writeText(text); alert("Wynik skopiowany do schowka!"); }
+}
+
+// Fullscreen 3x klik
+let clickCount=0;
+document.getElementById("title").onclick=()=>{
+  clickCount++; setTimeout(()=>clickCount=0,500);
+  if(clickCount===3 && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+}
+</script>
+
+</body>
+</html>
